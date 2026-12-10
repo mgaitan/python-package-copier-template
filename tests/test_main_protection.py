@@ -247,6 +247,40 @@ def test_wrapper_main_protection_opt_in(tmp_path, mocker, update, configure):
         assert copy.call_args.kwargs["data"] == ({"gh_main_protection_configure": True} if configure else None)
 
 
+def test_initial_commit_keeps_local_main_protection(tmp_path, monkeypatch):
+    if shutil.which("prek") is None:
+        pytest.skip("The prek CLI is required to exercise the hook")
+    monkeypatch.delenv("SKIP", raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Copier Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "copier@example.com")
+
+    # Use the generated built-in hooks without installing the generated project's QA dependencies.
+    hooks = (TEMPLATE_ROOT / "project/prek.toml.jinja").read_text().partition("\n[[repos]]")[0]
+    (tmp_path / "prek.toml").write_text(hooks)
+    readme = tmp_path / "README.md"
+    readme.write_text("# Example\n")
+    tasks = yaml.safe_load((TEMPLATE_ROOT / "copier.yml").read_text())["_tasks"]
+    for command in ("git init -b main", "git add .", "prek install"):
+        subprocess.run(command.split(), cwd=tmp_path, check=True)
+
+    initial_commit = next(task["command"] for task in tasks if "chore: initial commit" in task["command"])
+    result = subprocess.run(["sh", "-c", initial_commit], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    output = result.stdout + result.stderr
+    assert any("trailing whitespace" in line and "Passed" in line for line in output.splitlines())
+
+    readme.write_text("# Example update\n")
+    subprocess.run(["git", "add", "README.md"], cwd=tmp_path, check=True)
+    result = subprocess.run(
+        ["git", "commit", "-m", "Test main protection"], cwd=tmp_path, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 1
+    assert "You are not allowed to commit to branch 'main'" in result.stdout + result.stderr
+
+
 def test_main_protection_script_matches_template():
     root_script = TEMPLATE_ROOT / ".github/configure-main-protection.sh"
     template_script = TEMPLATE_ROOT / "project/.github/configure-main-protection.sh"
