@@ -30,7 +30,8 @@ _tasks:
   - when: "{{ ((((not (defaults | default(false))) and (not '.git' | path_exists)) or ((_copier_operation | default('copy')) == 'update')) and ('prek' | command_available)) }}"
     command: prek install
   - when: "{{ (not (defaults | default(false))) and (not '.git' | path_exists) }}"
-    command: 'git commit -m "chore: initial commit"'
+    # Bootstrap main without disabling the other installed hooks.
+    command: 'SKIP=no-commit-to-branch git commit -m "chore: initial commit"'
   - when: "{{ (not (defaults | default(false))) and (not '.git' | path_exists) }}"
     command: |
       if command -v gh >/dev/null 2>&1 && [ "{{ gh_repo_create | default('skip') }}" != "skip" ]; then
